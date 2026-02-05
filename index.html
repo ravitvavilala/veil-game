@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VEIL - The Game of Hidden Minds</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            background: linear-gradient(135deg, #050508 0%, #0a0a0f 100%);
+            min-height: 100vh;
+        }
+        .board-cell {
+            width: 56px;
+            height: 56px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 1px solid #374151;
+            cursor: pointer;
+            transition: all 0.2s;
+            font-size: 1.5rem;
+        }
+        .board-cell:hover { background: rgba(99, 102, 241, 0.2); }
+        .board-cell.selected { background: rgba(99, 102, 241, 0.4); box-shadow: 0 0 10px #6366f1; }
+        .board-cell.valid-move { background: rgba(34, 197, 94, 0.3); border-color: #22c55e; }
+        .board-cell.fog { background: rgba(55, 65, 81, 0.5); }
+        .board-cell.power-well { background: rgba(234, 179, 8, 0.2); border-color: #eab308; }
+        .piece { transition: transform 0.2s; }
+        .piece:hover { transform: scale(1.1); }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+        .pulse { animation: pulse 2s infinite; }
+    </style>
+</head>
+<body class="text-white">
+    <div id="app" class="container mx-auto px-4 py-8">
+        <!-- Menu Screen -->
+        <div id="menu-screen" class="max-w-md mx-auto text-center">
+            <h1 class="text-6xl font-bold bg-gradient-to-r from-indigo-400 via-purple-400 to-pink-400 bg-clip-text text-transparent mb-4">VEIL</h1>
+            <p class="text-gray-400 mb-8">The Game of Hidden Minds</p>
+
+            <div class="bg-gray-900/80 border border-gray-700 rounded-xl p-6 mb-6">
+                <p class="text-gray-300 text-sm mb-4">
+                    A strategy game where <span class="text-indigo-400">hidden information</span> and
+                    <span class="text-purple-400">psychology</span> matter as much as calculation.
+                </p>
+
+                <div class="mb-4">
+                    <label class="text-sm text-gray-400 block mb-2">AI Difficulty</label>
+                    <select id="difficulty" class="w-full bg-gray-800 border border-gray-600 rounded-lg p-2">
+                        <option value="basic">Basic</option>
+                        <option value="strategic" selected>Strategic</option>
+                    </select>
+                </div>
+
+                <button onclick="startGame()" class="w-full py-3 bg-gradient-to-r from-indigo-600 to-purple-600 rounded-lg font-semibold hover:from-indigo-500 hover:to-purple-500 transition-all">
+                    ⚔️ Play vs AI
+                </button>
+            </div>
+
+            <button onclick="showHelp()" class="text-gray-400 hover:text-white text-sm">How to Play?</button>
+        </div>
+
+        <!-- Setup Screen -->
+        <div id="setup-screen" class="max-w-2xl mx-auto hidden">
+            <h2 class="text-2xl font-bold text-center mb-2">Arrange Your Pieces</h2>
+            <p class="text-gray-400 text-center mb-6">Click a piece, then click a slot to place it</p>
+
+            <div class="bg-gray-900/80 border border-gray-700 rounded-xl p-4 mb-4">
+                <div class="text-sm text-gray-400 mb-2">Available Pieces</div>
+                <div id="available-pieces" class="flex flex-wrap gap-2 justify-center"></div>
+            </div>
+
+            <div class="bg-gray-900/80 border border-gray-700 rounded-xl p-4 mb-4">
+                <div class="text-sm text-gray-400 mb-2">Your Home Row (A-G)</div>
+                <div id="setup-slots" class="flex justify-center gap-2"></div>
+            </div>
+
+            <div class="flex gap-4 justify-center">
+                <button onclick="randomizeSetup()" class="px-6 py-2 bg-gray-800 border border-gray-600 rounded-lg hover:bg-gray-700">🎲 Random</button>
+                <button onclick="clearSetup()" class="px-6 py-2 bg-gray-800 border border-gray-600 rounded-lg hover:bg-gray-700">Clear</button>
+                <button id="start-btn" onclick="confirmSetup()" class="px-6 py-2 bg-indigo-600 rounded-lg hover:bg-indigo-500 opacity-50 cursor-not-allowed" disabled>Start Game →</button>
+            </div>
+        </div>
+
+        <!-- Game Screen -->
+        <div id="game-screen" class="hidden">
+            <div class="flex justify-center items-center gap-4 mb-4">
+                <div id="turn-indicator" class="px-4 py-2 rounded-lg bg-green-900/50 text-green-400">Your Turn</div>
+                <div id="turn-number" class="text-gray-400">Turn 1</div>
+            </div>
+
+            <div class="flex justify-center gap-8 mb-4 text-sm">
+                <div>Your captures: <span id="my-captures" class="text-indigo-400 font-bold">0</span></div>
+                <div>AI captures: <span id="ai-captures" class="text-red-400 font-bold">0</span></div>
+            </div>
+
+            <div id="power-well-status" class="hidden text-center mb-4 px-4 py-2 bg-yellow-900/30 border border-yellow-600 rounded-lg text-yellow-400"></div>
+
+            <div class="flex justify-center">
+                <div id="board" class="bg-gray-900/50 border border-gray-700 rounded-lg p-2"></div>
+            </div>
+
+            <div class="text-center mt-4 text-sm text-gray-500">
+                <span class="mr-4">░ Fog Zone</span>
+                <span class="mr-4">⚡ Power Well</span>
+                <span class="mr-4 text-indigo-400">▼ Your pieces</span>
+                <span class="text-red-400">▲ AI pieces</span>
+            </div>
+        </div>
+
+        <!-- Result Screen -->
+        <div id="result-screen" class="max-w-md mx-auto text-center hidden">
+            <div id="result-emoji" class="text-8xl mb-4">🏆</div>
+            <h1 id="result-title" class="text-4xl font-bold mb-4"></h1>
+            <p id="result-message" class="text-gray-400 mb-8"></p>
+            <button onclick="location.reload()" class="px-6 py-3 bg-gradient-to-r from-indigo-600 to-purple-600 rounded-lg font-semibold">Play Again</button>
+        </div>
+
+        <!-- Combat Modal -->
+        <div id="combat-modal" class="fixed inset-0 bg-black/80 hidden items-center justify-center z-50">
+            <div class="bg-gray-900 border border-gray-600 rounded-xl p-6 text-center">
+                <h3 class="text-xl font-bold text-yellow-400 mb-4">⚔️ Combat!</h3>
+                <div class="flex items-center justify-center gap-6 mb-4">
+                    <div>
+                        <div id="attacker-symbol" class="text-4xl"></div>
+                        <div id="attacker-name" class="text-sm text-gray-400"></div>
+                        <div id="attacker-power" class="font-bold"></div>
+                    </div>
+                    <div class="text-2xl text-gray-500">vs</div>
+                    <div>
+                        <div id="defender-symbol" class="text-4xl"></div>
+                        <div id="defender-name" class="text-sm text-gray-400"></div>
+                        <div id="defender-power" class="font-bold"></div>
+                    </div>
+                </div>
+                <div id="combat-result" class="text-lg"></div>
+            </div>
+        </div>
+
+        <!-- Help Modal -->
+        <div id="help-modal" class="fixed inset-0 bg-black/80 hidden items-center justify-center z-50 p-4" onclick="hideHelp()">
+            <div class="bg-gray-900 border border-gray-700 rounded-xl max-w-lg w-full max-h-[80vh] overflow-y-auto" onclick="event.stopPropagation()">
+                <div class="p-4 border-b border-gray-700 flex justify-between items-center">
+                    <h2 class="text-xl font-bold">How to Play</h2>
+                    <button onclick="hideHelp()" class="text-gray-400 hover:text-white">✕</button>
+                </div>
+                <div class="p-4 space-y-4 text-sm">
+                    <div>
+                        <h3 class="font-bold text-indigo-400 mb-1">The Twist</h3>
+                        <p class="text-gray-300">You can't see what your opponent's pieces are until combat reveals them!</p>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-yellow-400 mb-1">Win Conditions</h3>
+                        <ul class="text-gray-300 space-y-1">
+                            <li>👑 Capture the Crown - Instant win</li>
+                            <li>⚡ Control Power Well for 3 turns</li>
+                            <li>💀 Capture 5 enemy pieces</li>
+                        </ul>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-purple-400 mb-1">Pieces</h3>
+                        <div class="grid grid-cols-2 gap-2 text-gray-300">
+                            <div>👑 Crown (2) - Lose = Game Over</div>
+                            <div>🗿 Titan (4) - Can't be peeked</div>
+                            <div>⚔ Knight (3) - L-shape move</div>
+                            <div>🌑 Shadow (2) - Swap with allies</div>
+                            <div>👁 Oracle (1) - Peek at enemies</div>
+                            <div>👻 Phantom (0) - Respawns once</div>
+                            <div>🎭 Mimic (0) - Absorbs power</div>
+                        </div>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-green-400 mb-1">Combat</h3>
+                        <p class="text-gray-300">Move onto enemy → Both reveal → Higher power wins. Ties eliminate both!</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Piece definitions
+        const PIECES = {
+            oracle: { symbol: '👁', power: 1, name: 'Oracle' },
+            shadow: { symbol: '🌑', power: 2, name: 'Shadow' },
+            knight: { symbol: '⚔', power: 3, name: 'Knight' },
+            titan: { symbol: '🗿', power: 4, name: 'Titan' },
+            phantom: { symbol: '👻', power: 0, name: 'Phantom' },
+            mimic: { symbol: '🎭', power: 0, name: 'Mimic' },
+            crown: { symbol: '👑', power: 2, name: 'Crown' },
+        };
+
+        const ALL_PIECE_TYPES = Object.keys(PIECES);
+        const COLUMNS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
+        const FOG_ZONES = new Set(['2,2', '2,3', '2,4', '3,2', '3,3', '3,4', '4,2', '4,3', '4,4']);
+        const POWER_WELL = '3,3';
+
+        // Game state
+        let gameState = {
+            board: {},
+            currentPlayer: 1,
+            turn: 1,
+            captures: { 1: 0, 2: 0 },
+            powerWell: { controller: null, turns: 0 },
+            selectedCell: null,
+            validMoves: [],
+            playerArrangement: Array(7).fill(null),
+            aiDifficulty: 'strategic'
+        };
+
+        // Setup state
+        let selectedPiece = null;
+
+        // Show screens
+        function showScreen(screenId) {
+            ['menu-screen', 'setup-screen', 'game-screen', 'result-screen'].forEach(id => {
+                document.getElementById(id).classList.add('hidden');
+            });
+            document.getElementById(screenId).classList.remove('hidden');
+        }
+
+        function showHelp() {
+            document.getElementById('help-modal').classList.remove('hidden');
+            document.getElementById('help-modal').classList.add('flex');
+        }
+
+        function hideHelp() {
+            document.getElementById('help-modal').classList.add('hidden');
+            document.getElementById('help-modal').classList.remove('flex');
+        }
+
+        // Start game
+        function startGame() {
+            gameState.aiDifficulty = document.getElementById('difficulty').value;
+            showScreen('setup-screen');
+            renderSetup();
+        }
+
+        // Setup rendering
+        function renderSetup() {
+            const availableDiv = document.getElementById('available-pieces');
+            const slotsDiv = document.getElementById('setup-slots');
+            const startBtn = document.getElementById('start-btn');
+
+            const usedPieces = gameState.playerArrangement.filter(Boolean);
+
+            // Render available pieces
+            availableDiv.innerHTML = ALL_PIECE_TYPES.map(type => {
+                const piece = PIECES[type];
+                const isUsed = usedPieces.includes(type);
+                const isSelected = selectedPiece === type;
+                return `
+                    <button onclick="selectPiece('${type}')"
+                        class="p-3 rounded-lg border-2 transition-all ${
+                            isUsed ? 'opacity-30 cursor-not-allowed border-gray-700' :
+                            isSelected ? 'border-indigo-500 bg-indigo-900/30' :
+                            'border-gray-700 hover:border-gray-500 bg-gray-800'
+                        }" ${isUsed ? 'disabled' : ''}>
+                        <span class="text-2xl">${piece.symbol}</span>
+                        <div class="text-xs text-gray-400">${piece.name}</div>
+                        <div class="text-xs text-gray-500">P:${piece.power}</div>
+                    </button>
+                `;
+            }).join('');
+
+            // Render slots
+            slotsDiv.innerHTML = COLUMNS.map((col, i) => {
+                const piece = gameState.playerArrangement[i];
+                return `
+                    <button onclick="placeInSlot(${i})"
+                        class="w-14 h-16 rounded-lg border-2 flex flex-col items-center justify-center transition-all ${
+                            piece ? 'border-indigo-500 bg-indigo-900/20' :
+                            selectedPiece ? 'border-green-500 bg-green-900/20 pulse' :
+                            'border-gray-700 bg-gray-800/50 border-dashed'
+                        }">
+                        ${piece ? `<span class="text-xl">${PIECES[piece].symbol}</span>` : ''}
+                        <span class="text-xs text-gray-500">${col}</span>
+                    </button>
+                `;
+            }).join('');
+
+            // Enable/disable start button
+            const isComplete = gameState.playerArrangement.every(Boolean);
+            startBtn.disabled = !isComplete;
+            startBtn.classList.toggle('opacity-50', !isComplete);
+            startBtn.classList.toggle('cursor-not-allowed', !isComplete);
+        }
+
+        function selectPiece(type) {
+            selectedPiece = selectedPiece === type ? null : type;
+            renderSetup();
+        }
+
+        function placeInSlot(index) {
+            if (selectedPiece) {
+                gameState.playerArrangement[index] = selectedPiece;
+                selectedPiece = null;
+            } else if (gameState.playerArrangement[index]) {
+                selectedPiece = gameState.playerArrangement[index];
+                gameState.playerArrangement[index] = null;
+            }
+            renderSetup();
+        }
+
+        function randomizeSetup() {
+            const shuffled = [...ALL_PIECE_TYPES].sort(() => Math.random() - 0.5);
+            gameState.playerArrangement = shuffled;
+            selectedPiece = null;
+            renderSetup();
+        }
+
+        function clearSetup() {
+            gameState.playerArrangement = Array(7).fill(null);
+            selectedPiece = null;
+            renderSetup();
+        }
+
+        function confirmSetup() {
+            // Place player pieces
+            gameState.playerArrangement.forEach((type, col) => {
+                gameState.board[`0,${col}`] = { type, player: 1, revealed: false };
+            });
+
+            // AI setup (shuffled)
+            const aiPieces = [...ALL_PIECE_TYPES].sort(() => Math.random() - 0.5);
+            aiPieces.forEach((type, col) => {
+                gameState.board[`6,${col}`] = { type, player: 2, revealed: false };
+            });
+
+            showScreen('game-screen');
+            renderBoard();
+        }
+
+        // Board rendering
+        function renderBoard() {
+            const boardDiv = document.getElementById('board');
+            let html = '<div class="flex mb-1"><div class="w-8"></div>';
+            COLUMNS.forEach(c => html += `<div class="w-14 text-center text-gray-500 text-sm">${c}</div>`);
+            html += '</div>';
+
+            for (let row = 6; row >= 0; row--) {
+                html += `<div class="flex items-center"><div class="w-8 text-center text-gray-500 text-sm">${row + 1}</div>`;
+                for (let col = 0; col < 7; col++) {
+                    const key = `${row},${col}`;
+                    const piece = gameState.board[key];
+                    const isSelected = gameState.selectedCell === key;
+                    const isValidMove = gameState.validMoves.includes(key);
+                    const isFog = FOG_ZONES.has(key);
+                    const isPowerWell = key === POWER_WELL;
+
+                    let cellClass = 'board-cell';
+                    if (isSelected) cellClass += ' selected';
+                    if (isValidMove) cellClass += ' valid-move';
+                    if (isFog && !isPowerWell) cellClass += ' fog';
+                    if (isPowerWell) cellClass += ' power-well';
+
+                    let content = '';
+                    if (piece) {
+                        const symbol = piece.revealed || piece.player === 1
+                            ? PIECES[piece.type].symbol
+                            : (piece.player === 2 ? '▲' : '▼');
+                        const colorClass = piece.player === 1 ? 'text-indigo-400' : 'text-red-400';
+                        content = `<span class="piece ${colorClass}">${symbol}</span>`;
+                    } else if (isPowerWell) {
+                        content = '<span class="text-yellow-500">⚡</span>';
+                    } else if (isFog) {
+                        content = '<span class="text-gray-600">░</span>';
+                    }
+
+                    html += `<div class="${cellClass}" onclick="handleCellClick(${row}, ${col})">${content}</div>`;
+                }
+                html += '</div>';
+            }
+
+            boardDiv.innerHTML = html;
+            updateUI();
+        }
+
+        function updateUI() {
+            const isMyTurn = gameState.currentPlayer === 1;
+            document.getElementById('turn-indicator').textContent = isMyTurn ? 'Your Turn' : "AI's Turn";
+            document.getElementById('turn-indicator').className = `px-4 py-2 rounded-lg ${isMyTurn ? 'bg-green-900/50 text-green-400' : 'bg-gray-800 text-gray-400'}`;
+            document.getElementById('turn-number').textContent = `Turn ${gameState.turn}`;
+            document.getElementById('my-captures').textContent = gameState.captures[1];
+            document.getElementById('ai-captures').textContent = gameState.captures[2];
+
+            const wellStatus = document.getElementById('power-well-status');
+            if (gameState.powerWell.controller) {
+                wellStatus.classList.remove('hidden');
+                wellStatus.textContent = `⚡ Player ${gameState.powerWell.controller === 1 ? 'You' : 'AI'} controls Power Well (${gameState.powerWell.turns}/3 turns)`;
+            } else {
+                wellStatus.classList.add('hidden');
+            }
+        }
+
+        // Game logic
+        function handleCellClick(row, col) {
+            if (gameState.currentPlayer !== 1) return;
+
+            const key = `${row},${col}`;
+            const piece = gameState.board[key];
+
+            // Select own piece
+            if (piece && piece.player === 1) {
+                gameState.selectedCell = key;
+                gameState.validMoves = getValidMoves(row, col, piece);
+                renderBoard();
+                return;
+            }
+
+            // Move to valid position
+            if (gameState.selectedCell && gameState.validMoves.includes(key)) {
+                makeMove(gameState.selectedCell, key);
+                return;
+            }
+
+            // Deselect
+            gameState.selectedCell = null;
+            gameState.validMoves = [];
+            renderBoard();
+        }
+
+        function getValidMoves(row, col, piece) {
+            const moves = [];
+            const type = piece.type;
+
+            const addMove = (r, c) => {
+                if (r < 0 || r > 6 || c < 0 || c > 6) return;
+                const target = gameState.board[`${r},${c}`];
+                if (target && target.player === piece.player) return;
+                if (target && FOG_ZONES.has(`${r},${c}`)) return; // Can't attack in fog
+                moves.push(`${r},${c}`);
+            };
+
+            switch (type) {
+                case 'oracle':
+                case 'crown':
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            if (dr !== 0 || dc !== 0) addMove(row + dr, col + dc);
+                        }
+                    }
+                    break;
+                case 'shadow':
+                    [[-2,-2], [-2,2], [2,-2], [2,2]].forEach(([dr, dc]) => addMove(row + dr, col + dc));
+                    break;
+                case 'knight':
+                    [[-2,-1], [-2,1], [-1,-2], [-1,2], [1,-2], [1,2], [2,-1], [2,1]].forEach(([dr, dc]) => addMove(row + dr, col + dc));
+                    break;
+                case 'titan':
+                    [[-1,0], [1,0], [0,-1], [0,1]].forEach(([dr, dc]) => addMove(row + dr, col + dc));
+                    break;
+                case 'phantom':
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            if (dr !== 0 || dc !== 0) {
+                                for (let d = 1; d <= 3; d++) {
+                                    addMove(row + dr * d, col + dc * d);
+                                }
+                            }
+                        }
+                    }
+                    break;
+                case 'mimic':
+                    for (let dr = -1; dr <= 1; dr++) {
+                        for (let dc = -1; dc <= 1; dc++) {
+                            if (dr !== 0 || dc !== 0) addMove(row + dr, col + dc);
+                        }
+                    }
+                    break;
+            }
+
+            return moves;
+        }
+
+        function makeMove(fromKey, toKey) {
+            const attacker = gameState.board[fromKey];
+            const defender = gameState.board[toKey];
+
+            delete gameState.board[fromKey];
+
+            if (defender) {
+                // Combat
+                attacker.revealed = true;
+                defender.revealed = true;
+
+                const attackPower = PIECES[attacker.type].power;
+                const defendPower = PIECES[defender.type].power;
+
+                showCombat(attacker, defender, attackPower, defendPower);
+
+                if (attackPower > defendPower) {
+                    gameState.board[toKey] = attacker;
+                    gameState.captures[attacker.player]++;
+                    checkWinByCapture(defender);
+                } else if (defendPower > attackPower) {
+                    gameState.captures[defender.player]++;
+                    checkWinByCapture(attacker);
+                } else {
+                    gameState.captures[1]++;
+                    gameState.captures[2]++;
+                }
+            } else {
+                gameState.board[toKey] = attacker;
+            }
+
+            gameState.selectedCell = null;
+            gameState.validMoves = [];
+            gameState.currentPlayer = 2;
+            gameState.turn++;
+
+            updatePowerWell();
+            renderBoard();
+
+            // AI turn
+            if (!checkWinConditions()) {
+                setTimeout(aiTurn, 1000);
+            }
+        }
+
+        function showCombat(attacker, defender, attackPower, defendPower) {
+            const modal = document.getElementById('combat-modal');
+            document.getElementById('attacker-symbol').textContent = PIECES[attacker.type].symbol;
+            document.getElementById('attacker-name').textContent = PIECES[attacker.type].name;
+            document.getElementById('attacker-power').textContent = `Power: ${attackPower}`;
+            document.getElementById('defender-symbol').textContent = PIECES[defender.type].symbol;
+            document.getElementById('defender-name').textContent = PIECES[defender.type].name;
+            document.getElementById('defender-power').textContent = `Power: ${defendPower}`;
+
+            let result;
+            if (attackPower > defendPower) {
+                result = `<span class="text-green-400">${PIECES[attacker.type].name} wins!</span>`;
+            } else if (defendPower > attackPower) {
+                result = `<span class="text-red-400">${PIECES[defender.type].name} wins!</span>`;
+            } else {
+                result = `<span class="text-yellow-400">Both eliminated!</span>`;
+            }
+            document.getElementById('combat-result').innerHTML = result;
+
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+
+            setTimeout(() => {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }, 2000);
+        }
+
+        function checkWinByCapture(captured) {
+            if (captured.type === 'crown') {
+                setTimeout(() => showResult(captured.player === 1 ? 2 : 1, 'Crown captured!'), 500);
+            }
+        }
+
+        function updatePowerWell() {
+            const piece = gameState.board[POWER_WELL];
+            if (!piece) {
+                gameState.powerWell = { controller: null, turns: 0 };
+            } else if (piece.player !== gameState.powerWell.controller) {
+                gameState.powerWell = { controller: piece.player, turns: 1 };
+            } else {
+                gameState.powerWell.turns++;
+            }
+        }
+
+        function checkWinConditions() {
+            if (gameState.powerWell.turns >= 3) {
+                showResult(gameState.powerWell.controller, 'Power Well controlled for 3 turns!');
+                return true;
+            }
+            if (gameState.captures[1] >= 5) {
+                showResult(1, 'Captured 5 pieces!');
+                return true;
+            }
+            if (gameState.captures[2] >= 5) {
+                showResult(2, 'Captured 5 pieces!');
+                return true;
+            }
+            return false;
+        }
+
+        // AI
+        function aiTurn() {
+            const aiPieces = Object.entries(gameState.board).filter(([_, p]) => p.player === 2);
+            let bestMove = null;
+            let bestScore = -Infinity;
+
+            for (const [key, piece] of aiPieces) {
+                const [row, col] = key.split(',').map(Number);
+                const moves = getValidMoves(row, col, piece);
+
+                for (const moveKey of moves) {
+                    const score = evaluateMove(key, moveKey, piece);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestMove = { from: key, to: moveKey, piece };
+                    }
+                }
+            }
+
+            if (bestMove) {
+                makeAIMove(bestMove.from, bestMove.to);
+            }
+        }
+
+        function evaluateMove(fromKey, toKey, piece) {
+            let score = Math.random() * 10; // Add randomness
+            const [toRow, toCol] = toKey.split(',').map(Number);
+            const target = gameState.board[toKey];
+
+            // Attack bonus
+            if (target) {
+                if (target.revealed) {
+                    const myPower = PIECES[piece.type].power;
+                    const theirPower = PIECES[target.type].power;
+                    if (myPower > theirPower) score += 50 + theirPower * 10;
+                    else if (myPower < theirPower) score -= 30;
+                } else {
+                    if (PIECES[piece.type].power >= 3) score += 20;
+                }
+            }
+
+            // Center control
+            const centerDist = Math.abs(toRow - 3) + Math.abs(toCol - 3);
+            score += (6 - centerDist) * 3;
+
+            // Power well
+            if (toKey === POWER_WELL) score += 30;
+
+            // Protect crown
+            if (piece.type === 'crown') {
+                if (toRow < 4) score -= 40; // Don't advance crown
+            }
+
+            return score;
+        }
+
+        function makeAIMove(fromKey, toKey) {
+            const attacker = gameState.board[fromKey];
+            const defender = gameState.board[toKey];
+
+            delete gameState.board[fromKey];
+
+            if (defender) {
+                attacker.revealed = true;
+                defender.revealed = true;
+
+                const attackPower = PIECES[attacker.type].power;
+                const defendPower = PIECES[defender.type].power;
+
+                showCombat(attacker, defender, attackPower, defendPower);
+
+                if (attackPower > defendPower) {
+                    gameState.board[toKey] = attacker;
+                    gameState.captures[attacker.player]++;
+                    checkWinByCapture(defender);
+                } else if (defendPower > attackPower) {
+                    gameState.captures[defender.player]++;
+                    checkWinByCapture(attacker);
+                } else {
+                    gameState.captures[1]++;
+                    gameState.captures[2]++;
+                }
+            } else {
+                gameState.board[toKey] = attacker;
+            }
+
+            gameState.currentPlayer = 1;
+            gameState.turn++;
+            updatePowerWell();
+            renderBoard();
+            checkWinConditions();
+        }
+
+        function showResult(winner, message) {
+            showScreen('result-screen');
+            const isWin = winner === 1;
+            document.getElementById('result-emoji').textContent = isWin ? '🏆' : '😔';
+            document.getElementById('result-emoji').style.filter = isWin ? '' : 'grayscale(1)';
+            document.getElementById('result-title').textContent = isWin ? 'Victory!' : 'Defeat';
+            document.getElementById('result-title').className = `text-4xl font-bold mb-4 ${isWin ? 'text-yellow-400' : 'text-gray-400'}`;
+            document.getElementById('result-message').textContent = message;
+        }
+    </script>
+</body>
+</html>
